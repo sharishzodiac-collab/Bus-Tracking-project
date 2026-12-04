@@ -1,0 +1,137 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bus Driver GPS Demo</title>
+</head>
+<body>
+    <h2>Bus Driver GPS Tracking</h2>
+
+    <label for="busId">Bus ID:</label>
+    <input id="busId" type="number" value="1" min="1">
+
+    <button onclick="startTracking()">Start Tracking</button>
+    <button onclick="stopTracking()">Stop Tracking</button>
+
+    <p id="status">Tracking stopped.</p>
+    <p id="coordinates">No location received yet.</p>
+
+    <script>
+        let watchId = null;
+        let sendTimer = null;
+        let latestPosition = null;
+        let sending = false;
+
+        const API_URL = "http://127.0.0.1:8000";
+
+        function startTracking() {
+            if (watchId !== null) return;
+
+            if (!navigator.geolocation) {
+                document.getElementById("status").textContent =
+                    "Geolocation is not supported by this browser.";
+                return;
+            }
+
+            document.getElementById("status").textContent =
+                "Requesting location permission...";
+
+            watchId = navigator.geolocation.watchPosition(
+                position => {
+                    latestPosition = position;
+
+                    document.getElementById("coordinates").textContent =
+                        "Latitude: " + position.coords.latitude +
+                        " | Longitude: " + position.coords.longitude +
+                        " | Accuracy: " +
+                        Math.round(position.coords.accuracy) + " metres";
+                },
+                error => {
+                    document.getElementById("status").textContent =
+                        "Location error: " + error.message;
+                },
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 20000
+                }
+            );
+
+            // Send the latest available location every 5 seconds.
+            sendTimer = setInterval(sendLocation, 5000);
+
+            document.getElementById("status").textContent =
+                "Tracking started. Waiting for GPS location...";
+        }
+
+        async function sendLocation() {
+            if (!latestPosition || sending) return;
+
+            sending = true;
+
+            try {
+                const busId = Number(
+                    document.getElementById("busId").value
+                );
+
+                if (!Number.isInteger(busId) || busId <= 0) {
+                    throw new Error("Enter a valid bus ID.");
+                }
+
+                const coords = latestPosition.coords;
+
+                const response = await fetch(
+                    `${API_URL}/api/locations`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            bus_id: busId,
+                            latitude: coords.latitude,
+                            longitude: coords.longitude,
+                            accuracy: coords.accuracy,
+                            location_timestamp:
+                                latestPosition.timestamp / 1000
+                        })
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error("Backend returned " + response.status);
+                }
+
+                document.getElementById("status").textContent =
+                    "Location sent successfully at " +
+                    new Date().toLocaleTimeString();
+
+            } catch (error) {
+                document.getElementById("status").textContent =
+                    "Sending error: " + error.message;
+            } finally {
+                sending = false;
+            }
+        }
+
+        function stopTracking() {
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+
+            if (sendTimer !== null) {
+                clearInterval(sendTimer);
+                sendTimer = null;
+            }
+
+            latestPosition = null;
+
+            document.getElementById("status").textContent =
+                "Tracking stopped.";
+        }
+    </script>
+</body>
+</html>
